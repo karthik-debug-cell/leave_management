@@ -3,6 +3,7 @@ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
+const pool = require('./db/pool');
 
 if (!process.env.JWT_SECRET) {
   console.error('JWT_SECRET is not set. Copy .env.example to .env first.');
@@ -10,6 +11,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(helmet({
   // AngularJS + Bootstrap are loaded from CDNs; AngularJS needs 'unsafe-eval' off by default, so we allow the CDNs only
   contentSecurityPolicy: {
@@ -25,6 +27,16 @@ app.use(helmet({
 }));
 app.use(cors());           // fine for dev; restrict origin in production
 app.use(express.json());
+
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', database: 'connected', timestamp: new Date().toISOString() });
+  } catch (err) {
+    console.error('Health check DB error:', err.message);
+    res.status(503).json({ status: 'error', database: 'disconnected' });
+  }
+});
 
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/leaves', require('./routes/leaves'));

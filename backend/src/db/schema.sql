@@ -1,11 +1,8 @@
 -- ============================================================
--- LeaveFlow — PostgreSQL schema
+-- LeaveFlow — PostgreSQL schema (idempotent / safe for production)
 -- ============================================================
-DROP TABLE IF EXISTS leaves CASCADE;
-DROP TABLE IF EXISTS leave_types CASCADE;
-DROP TABLE IF EXISTS users CASCADE;
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id          SERIAL PRIMARY KEY,
   name        VARCHAR(100) NOT NULL,
   email       VARCHAR(150) NOT NULL UNIQUE,
@@ -16,12 +13,12 @@ CREATE TABLE users (
 );
 
 -- Yearly quota per leave type (NULL = unlimited)
-CREATE TABLE leave_types (
+CREATE TABLE IF NOT EXISTS leave_types (
   name         VARCHAR(30) PRIMARY KEY,
   yearly_quota NUMERIC(5,1)
 );
 
-CREATE TABLE leaves (
+CREATE TABLE IF NOT EXISTS leaves (
   id               SERIAL PRIMARY KEY,
   user_id          INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   leave_type       VARCHAR(30) NOT NULL REFERENCES leave_types(name),
@@ -41,13 +38,14 @@ CREATE TABLE leaves (
   CHECK (NOT is_half_day OR start_date = end_date)
 );
 
-CREATE INDEX idx_leaves_user   ON leaves(user_id);
-CREATE INDEX idx_leaves_status ON leaves(status);
-CREATE INDEX idx_leaves_dates  ON leaves(start_date, end_date);
+CREATE INDEX IF NOT EXISTS idx_leaves_user   ON leaves(user_id);
+CREATE INDEX IF NOT EXISTS idx_leaves_status ON leaves(status);
+CREATE INDEX IF NOT EXISTS idx_leaves_dates  ON leaves(start_date, end_date);
 
 INSERT INTO leave_types (name, yearly_quota) VALUES
   ('Annual', 20), ('Sick', 10), ('Casual', 8),
-  ('Maternity', 90), ('Paternity', 10), ('Unpaid', NULL);
+  ('Maternity', 90), ('Paternity', 10), ('Unpaid', NULL)
+ON CONFLICT (name) DO NOTHING;
 
 -- Seed users (bcrypt hashes are the same as the PHP version)
 -- admin@company.com / Admin@123 ; others / Emp@123
@@ -56,12 +54,18 @@ INSERT INTO users (name, email, password, role, department) VALUES
 ('John Employee', 'john@company.com',  '$2b$12$AOuphjThpGyCv0oEDg0tGOJSgi1z1qd4fZkvjECAw9z0l/EcMEkOy', 'employee', 'Engineering'),
 ('Sara Mathew',   'sara@company.com',  '$2b$12$xOb.78YISUMdKmzFKSF/4eTrvAmn9i82yNH0ontmnhQoCBme4TsSm', 'employee', 'Design'),
 ('Ravi Kumar',    'ravi@company.com',  '$2b$12$6JMCxFyb8V4ncFv4j7Ekg.9s4AHzNNcME.doHeyKW9FWc5mXNMvOe', 'employee', 'Sales'),
-('Priya Nair',    'priya@company.com', '$2b$12$vVkZac86F.94TdwQsZn.tujAKPmPxcYQTDL8mjSMsEQNeZTA2rsAW', 'employee', 'Marketing');
+('Priya Nair',    'priya@company.com', '$2b$12$vVkZac86F.94TdwQsZn.tujAKPmPxcYQTDL8mjSMsEQNeZTA2rsAW', 'employee', 'Marketing')
+ON CONFLICT (email) DO NOTHING;
 
-INSERT INTO leaves (user_id, leave_type, start_date, end_date, days, reason, status, admin_comment) VALUES
-(2, 'Annual', '2026-12-20', '2026-12-22', 3, 'Family vacation',    'Pending',  NULL),
-(2, 'Sick',   '2026-03-10', '2026-03-11', 2, 'Fever and cold',     'Approved', 'Get well soon'),
-(2, 'Casual', '2026-02-14', '2026-02-14', 1, 'Personal work',      'Rejected', 'Insufficient reason'),
-(3, 'Annual', '2026-12-25', '2026-12-28', 4, 'Wedding attendance', 'Pending',  NULL),
-(4, 'Sick',   '2026-04-10', '2026-04-12', 3, 'Medical procedure',  'Approved', 'Approved. Take rest.'),
-(5, 'Casual', '2026-12-15', '2026-12-15', 1, 'Bank work',          'Pending',  NULL);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM leaves LIMIT 1) THEN
+    INSERT INTO leaves (user_id, leave_type, start_date, end_date, days, reason, status, admin_comment) VALUES
+    ((SELECT id FROM users WHERE email='john@company.com'),  'Annual', '2026-12-20', '2026-12-22', 3, 'Family vacation',    'Pending',  NULL),
+    ((SELECT id FROM users WHERE email='john@company.com'),  'Sick',   '2026-03-10', '2026-03-11', 2, 'Fever and cold',     'Approved', 'Get well soon'),
+    ((SELECT id FROM users WHERE email='john@company.com'),  'Casual', '2026-02-14', '2026-02-14', 1, 'Personal work',      'Rejected', 'Insufficient reason'),
+    ((SELECT id FROM users WHERE email='sara@company.com'),  'Annual', '2026-12-25', '2026-12-28', 4, 'Wedding attendance', 'Pending',  NULL),
+    ((SELECT id FROM users WHERE email='ravi@company.com'),  'Sick',   '2026-04-10', '2026-04-12', 3, 'Medical procedure',  'Approved', 'Approved. Take rest.'),
+    ((SELECT id FROM users WHERE email='priya@company.com'), 'Casual', '2026-12-15', '2026-12-15', 1, 'Bank work',          'Pending',  NULL);
+  END IF;
+END $$;
