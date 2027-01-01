@@ -33,7 +33,8 @@ app.get('/api/health', async (req, res) => {
     await pool.query('SELECT 1');
     res.json({ status: 'ok', database: 'connected', timestamp: new Date().toISOString() });
   } catch (err) {
-    console.error('Health check DB error:', err.message);
+    const detail = err.message || (Array.isArray(err.errors) ? err.errors.map((e) => e.message || e.code).join('; ') : '') || err.code || String(err);
+    console.error('Health check DB error:', detail);
     res.status(503).json({ status: 'error', database: 'disconnected' });
   }
 });

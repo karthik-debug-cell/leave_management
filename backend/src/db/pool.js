@@ -8,6 +8,9 @@ types.setTypeParser(1082, (v) => v);
 types.setTypeParser(1700, (v) => parseFloat(v));
 
 const connectionString = process.env.DATABASE_URL || '';
+if (!connectionString) {
+  console.warn('WARNING: DATABASE_URL is not set. PostgreSQL will attempt to connect to localhost:5432.');
+}
 const useSSL = process.env.NODE_ENV === 'production' ||
   connectionString.includes('sslmode=require') ||
   connectionString.includes('neon.tech');
